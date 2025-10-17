@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+httpx
+GitPython
+openai
+requests
+playwright
+python-dotenv
+pydantic[email]
+pydantic-settings
+google-generativeai
+# Testing dependencies
+pytest
+pytest-asyncio
+pytest -cov httpx
+pytest-cov
+httpx
