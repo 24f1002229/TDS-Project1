@@ -1,58 +1,65 @@
-from openai import OpenAI
-from config import OPENAI_API_KEY
+import os
+import httpx
 
-client = OpenAI(api_key=OPENAI_API_KEY)
+AIPIPE_TOKEN = os.getenv("AIPIPE_TOKEN")  # AI Pipe token
+if not AIPIPE_TOKEN:
+    raise RuntimeError("AIPIPE_TOKEN not set in environment")
 
+print("Using AI Pipe token:", AIPIPE_TOKEN[:10], "...")  # first 10 chars
 
-def generate_app_from_brief(brief: str) -> dict:
+async def call_llm_api(prompt: str, model: str = "gpt-4o-mini"):
     """
-    Generate a complete single-file web app (index.html)
-    based entirely on the natural-language `brief`.
-
-    The model is prompted to include:
-    - Valid HTML5 structure
-    - Embedded <style> and <script> sections
-    - Bootstrap 5 styling (CDN)
-    - External JS/CSS (like marked.js, chart.js, etc.) if requested
-    - No external assets unless required by the brief
-    - Ready for static hosting (e.g., GitHub Pages)
+    Calls AI Pipe (OpenAI-compatible endpoint) and returns text output.
     """
+    url = "https://aipipe.org/openai/v1/responses"
+    headers = {
+        "Authorization": f"Bearer {AIPIPE_TOKEN}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "model": model,
+        "input": prompt
+    }
 
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        try:
+            r = await client.post(url, headers=headers, json=payload)
+            r.raise_for_status()
+            resp_json = r.json()
+
+            # Extract text content safely
+            output = ""
+            for item in resp_json.get("output", []):
+                for c in item.get("content", []):
+                    if "text" in c:
+                        output += c["text"]
+
+            if not output.strip():
+                output = "<!DOCTYPE html><html><body><h1>Empty Output</h1></body></html>"
+            return output.strip()
+
+        except Exception as e:
+            print("LLM API Error:", e)
+            return "<!DOCTYPE html><html><body><h1>Generation Failed</h1></body></html>"
+
+
+async def generate_app_from_brief(brief: str) -> dict:
+    """
+    Generate index.html based on the given project brief.
+    """
     prompt = f"""
 You are an expert front-end web developer.
-Your job is to **generate a fully functional single-page web app**
-based on the following project brief:
-
+Generate a *single complete HTML file* named `index.html` that fulfills the following brief:
 ---
 {brief}
 ---
-
-### Requirements
-1. Output exactly one file called **index.html**.
-2. Include everything (HTML, CSS, JS) inside the file.
-3. Use standard HTML5 structure with <!DOCTYPE html>, <html>, <head>, and <body>.
-4. If the app needs libraries (e.g., Bootstrap, marked.js, highlight.js, Chart.js),
-   load them from official public CDNs.
-5. Write clean, readable, and minimal inline CSS inside <style>.
-6. Write all JavaScript logic inside <script> at the end of <body>.
-7. Ensure it runs directly in a browser when opened (no build tools or frameworks).
-8. The design should be simple, responsive, and user-friendly.
-9. Use descriptive element IDs (like #app, #output, #container, etc.).
-10. Do not include explanations, markdown formatting, or code fences — only the HTML code.
-
-Return only the **HTML content**.
+### Requirements:
+1. Entire web app in one HTML file (HTML + CSS + JS).
+2. Use modern, responsive, user-friendly design.
+3. Inline CSS in <style> and JS in <script>.
+4. Use Bootstrap/Chart.js/CDNs if needed.
+5. No explanations, markdown, or code fences — just pure HTML.
 """
 
-    response = client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.6,
-    )
-
-    html_content = response.choices[0].message.content.strip()
-
-    # Safety: ensure it’s a valid HTML document
-    if not html_content.lower().startswith("<!doctype"):
-        html_content = f"<!DOCTYPE html>\n{html_content}"
-
+    html_content = await call_llm_api(prompt, model="gpt-4o-mini")
     return {"index.html": html_content}
